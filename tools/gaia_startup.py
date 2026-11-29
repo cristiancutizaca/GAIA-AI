@@ -4,9 +4,14 @@ import argparse, os, platform, subprocess, sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 NAME="GAIA Desktop Assistant"
-def command():
+def interpreter_path():
     venv = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     interpreter = os.environ.get("GAIA_PYTHON") or (str(venv) if venv.is_file() else sys.executable)
+    return interpreter
+
+
+def command():
+    interpreter = interpreter_path()
     if platform.system()=="Windows" and interpreter.lower().endswith("python.exe"):
         candidate = str(Path(interpreter).with_name("pythonw.exe"))
         if Path(candidate).exists(): interpreter = candidate
@@ -42,5 +47,5 @@ def main():
     if a.action=="enable": print(enable())
     elif a.action=="disable": print(disable())
     elif a.action=="status": print(status())
-    else: raise SystemExit(subprocess.run([os.environ.get("GAIA_PYTHON",sys.executable), str(ROOT/"lumen-pc"/"gaia_desktop_launcher.py"), "--once"], check=False).returncode)
+    else: raise SystemExit(subprocess.run([interpreter_path(), str(ROOT/"lumen-pc"/"gaia_desktop_launcher.py"), "--once"], check=False).returncode)
 if __name__=='__main__': main()

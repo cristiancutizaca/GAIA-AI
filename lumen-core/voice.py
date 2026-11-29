@@ -128,7 +128,8 @@ async def text_to_speech(text: str, output_path: str | None = None) -> str:
             return target
         except Exception as exc:
             # Do not return WAV bytes under an explicitly requested MP3 filename.
-            Path(target).unlink(missing_ok=True)
+            if output_path is None:
+                Path(target).unlink(missing_ok=True)
             if output_path is None and _windows_fallback_ready():
                 fallback = str(AUDIO_DIR / f"lumen_tts_{uuid.uuid4().hex}.wav")
                 logger.warning("Edge TTS falló (%s); usando SAPI local.", type(exc).__name__)

@@ -5,7 +5,10 @@ import argparse, importlib.util, json, os, platform, re, shutil, sqlite3, subpro
 from urllib.parse import urlsplit
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]; sys.path.insert(0,str(ROOT/'lumen-core')); sys.path.insert(0,str(ROOT/'lumen-pc')); sys.path.insert(0,str(ROOT/'tools'))
-from gaia_ext.feature_flags import feature_flags
+from dotenv import load_dotenv
+load_dotenv(ROOT / '.env', override=False)
+load_dotenv(ROOT / 'lumen-core' / '.env', override=False)
+from gaia_ext.feature_flags import FeatureFlags
 from gaia_dependencies import component_status, load
 
 def check(name,status,detail='',suggestion=''): return {'name':name,'status':status,'detail':detail,'suggestion':suggestion}
@@ -147,7 +150,7 @@ def resident_checks():
     try:
         response = httpx.get(url + "/api/health", timeout=1.5, trust_env=False)
         online = response.status_code == 200 and is_gaia_health(response.json())
-    except (httpx.HTTPError, ValueError):
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
         online = False
     try:
         occupied = not online and port_is_listening(url)
@@ -164,7 +167,7 @@ def resident_checks():
 
 
 def run(*, validate_opencode_config=False)->dict:
-    flags=feature_flags.as_dict(); checks=[]
+    flags=FeatureFlags.from_env().as_dict(); checks=[]
     checks.append(check('PYTHON','PASS' if sys.version_info[:2]==(3,11) else 'CONFIG_REQUIRED',sys.version.split()[0],'GAIA release targets Python 3.11.'))
     checks.append(syntax_check())
     checks.extend(resident_checks())
@@ -172,6 +175,9 @@ def run(*, validate_opencode_config=False)->dict:
     checks.append(check('GIT','PASS' if shutil.which('git') else 'CONFIG_REQUIRED',shutil.which('git') or 'git executable not found'))
     checks.append(opencode_check(validate_config=validate_opencode_config))
     checks.append(memory_check())
+    for name in ('mem0', 'mcp', 'computer_use'):
+        checks.append(check('FEATURE_' + name.upper(), 'CONFIGURED_NOT_TESTED' if flags.get(name) else 'DISABLED',
+                            'La bandera no demuestra disponibilidad ni autoriza efectos.'))
     for item in component_status():
         st='PASS' if item['status']=='READY' else item['status']
         checks.append(check(item['name'].upper(),st,f"{item['distribution']} -> {item['import']}; profile={item['profile']}",item.get('external','')))
