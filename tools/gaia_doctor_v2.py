@@ -116,10 +116,58 @@ def opencode_check(*, validate_config=False, cwd=None):
         return result("START_FAILED", f"No se pudo iniciar OpenCode ({type(exc).__name__}).")
 
 
+def syntax_check(root=ROOT):
+    failures = []
+    count = 0
+    for folder in ("lumen-core", "lumen-pc", "tools", "tests"):
+        for path in sorted((root / folder).rglob("*.py")):
+            if "__pycache__" in path.parts:
+                continue
+            count += 1
+            try:
+                compile(path.read_bytes(), str(path), "exec")
+            except (SyntaxError, ValueError, OSError) as exc:
+                failures.append({"file": str(path.relative_to(root)), "line": getattr(exc, "lineno", None),
+                                 "error": getattr(exc, "msg", type(exc).__name__)})
+    return {**check("PYTHON_SYNTAX", "FAIL" if failures or not count else "PASS",
+                    f"{count} archivos revisados sin importar ni ejecutar módulos."),
+            "files_checked": count, "failures": failures}
+
+
+def resident_checks():
+    import httpx
+    from core_endpoint import core_url, local_bind, is_gaia_health, port_is_listening
+    from gaia_startup import status
+    url = core_url()
+    try:
+        host, port = local_bind(url)
+        config = check("CORE_ENDPOINT", "PASS", f"Core local: {host}:{port}")
+    except ValueError as exc:
+        config = check("CORE_ENDPOINT", "CONFIG_REQUIRED", str(exc))
+    try:
+        response = httpx.get(url + "/api/health", timeout=1.5, trust_env=False)
+        online = response.status_code == 200 and is_gaia_health(response.json())
+    except (httpx.HTTPError, ValueError):
+        online = False
+    try:
+        occupied = not online and port_is_listening(url)
+    except ValueError:
+        occupied = False
+    core = check("CORE", "PASS" if online else ("PORT_CONFLICT_OR_UNHEALTHY" if occupied else "OFFLINE"),
+                 "Health de GAIA confirmado." if online else "No se confirmó un Core GAIA en el endpoint.",
+                 "" if online else "Comprueba los dos ajustes de puerto y el registro del supervisor.")
+    startup = status()
+    return [config, core, {**check("AUTOSTART", startup["status"],
+                                   "Compara el comando registrado con esta instalación.",
+                                   "Ejecuta gaia_startup.py enable si quieres registrar esta instalación."),
+                           "registration": startup}]
+
+
 def run(*, validate_opencode_config=False)->dict:
     flags=feature_flags.as_dict(); checks=[]
     checks.append(check('PYTHON','PASS' if sys.version_info[:2]==(3,11) else 'CONFIG_REQUIRED',sys.version.split()[0],'GAIA release targets Python 3.11.'))
-    checks.append(check('CORE','PASS','GAIA Core + central authority import path present'))
+    checks.append(syntax_check())
+    checks.extend(resident_checks())
     checks.append(check('OLLAMA','PASS' if shutil.which('ollama') else 'CONFIG_REQUIRED',shutil.which('ollama') or 'ollama executable not found','Install Ollama only if local LLM is desired.'))
     checks.append(check('GIT','PASS' if shutil.which('git') else 'CONFIG_REQUIRED',shutil.which('git') or 'git executable not found'))
     checks.append(opencode_check(validate_config=validate_opencode_config))
@@ -138,7 +186,7 @@ def run(*, validate_opencode_config=False)->dict:
             browser_playwright=subprocess.run([str(browser_py),'-c','import playwright'],capture_output=True,timeout=10).returncode==0
         except Exception: browser_playwright=False
     checks.append(check('CHROMIUM_RUNTIME','DEGRADED' if browser_playwright else 'MISSING_DEPENDENCY','Playwright present in .venv-browser' if browser_playwright else 'Browser sidecar/Playwright missing','Installer runs Chromium install inside .venv-browser; physical launch still needs validation.'))
-    checks += [check('PERMISSIONS','PASS','central Permission Layer + Action Host'),check('SAFE_MODE','PASS','fail-closed for effects'),check('KILL_SWITCH','PASS','global effect block'),check('PHYSICAL_WINDOWS','PHYSICAL_VALIDATION_REQUIRED','microphone, speaker, hotkeys, wake accuracy and real desktop control need operator validation')]
+    checks += [check('PERMISSIONS','NOT_TESTED','Requiere pruebas de autorización y Action Host.'),check('SAFE_MODE','NOT_TESTED','Requiere pruebas de bloqueo real.'),check('KILL_SWITCH','NOT_TESTED','Requiere pruebas de bloqueo global.'),check('PHYSICAL_WINDOWS','PHYSICAL_VALIDATION_REQUIRED','microphone, speaker, hotkeys, wake accuracy and real desktop control need operator validation')]
     return {'doctor':'2.1-clean-install','read_only':True,'platform':platform.platform(),'flags':flags,'dependency_schema':load().get('schema'),'checks':checks}
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

@@ -5,7 +5,8 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 NAME="GAIA Desktop Assistant"
 def command():
-    interpreter = os.environ.get("GAIA_PYTHON", sys.executable)
+    venv = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    interpreter = os.environ.get("GAIA_PYTHON") or (str(venv) if venv.is_file() else sys.executable)
     if platform.system()=="Windows" and interpreter.lower().endswith("python.exe"):
         candidate = str(Path(interpreter).with_name("pythonw.exe"))
         if Path(candidate).exists(): interpreter = candidate
@@ -22,12 +23,19 @@ def disable():
             key=winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Run",0,winreg.KEY_SET_VALUE); winreg.DeleteValue(key,"GAIA"); winreg.CloseKey(key); return {"status":"DISABLED"}
         except FileNotFoundError:return {"status":"DISABLED"}
     path=Path.home()/".config/autostart/gaia.desktop"; path.unlink(missing_ok=True); return {"status":"DISABLED","path":str(path)}
+def registered_status(value):
+    expected = command()
+    return {"status": "ENABLED" if value == expected else "STALE_OR_CUSTOM",
+            "command": value, "expected_command": expected}
+
+
 def status():
     if platform.system()=="Windows":
         import winreg
         try:
-            key=winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Run"); value,_=winreg.QueryValueEx(key,"GAIA"); return {"status":"ENABLED","command":value}
-        except Exception:return {"status":"DISABLED"}
+            key=winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Run"); value,_=winreg.QueryValueEx(key,"GAIA"); return registered_status(value)
+        except FileNotFoundError:return {"status":"DISABLED"}
+        except OSError as exc:return {"status":"CHECK_FAILED","error":type(exc).__name__}
     path=Path.home()/".config/autostart/gaia.desktop"; return {"status":"ENABLED" if path.exists() else "DISABLED","path":str(path)}
 def main():
     p=argparse.ArgumentParser(); p.add_argument("action",choices=["enable","disable","status","test"]); a=p.parse_args()

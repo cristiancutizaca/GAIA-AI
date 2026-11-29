@@ -126,8 +126,18 @@ async def text_to_speech(text: str, output_path: str | None = None) -> str:
             import edge_tts
             await edge_tts.Communicate(text[:4000], TTS_VOICE).save(target)
             return target
-        except ImportError as exc:
-            raise RuntimeError("Falta edge-tts. Instala requirements-voice-legacy.txt.") from exc
+        except Exception as exc:
+            # Do not return WAV bytes under an explicitly requested MP3 filename.
+            Path(target).unlink(missing_ok=True)
+            if output_path is None and _windows_fallback_ready():
+                fallback = str(AUDIO_DIR / f"lumen_tts_{uuid.uuid4().hex}.wav")
+                logger.warning("Edge TTS falló (%s); usando SAPI local.", type(exc).__name__)
+                try:
+                    return await asyncio.to_thread(_windows_tts, text, fallback)
+                except Exception as fallback_exc:
+                    Path(fallback).unlink(missing_ok=True)
+                    raise RuntimeError("Edge TTS y el respaldo SAPI fallaron.") from fallback_exc
+            raise RuntimeError(f"Edge TTS no disponible ({type(exc).__name__}). Configura Piper para voz local.") from exc
     raise ValueError(f"Motor TTS no soportado: {engine}")
 
 

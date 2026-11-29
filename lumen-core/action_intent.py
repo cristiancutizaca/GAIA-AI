@@ -61,6 +61,12 @@ def _valid_url(value: str) -> str | None:
 def _normalize_request_frame(text: str) -> str:
     normalized = _clean(text).lower()
     normalized = re.sub(r"^(?:gaia|g\.a\.i\.a)[,;:\s]+", "", normalized).strip()
+    # Strip stacked polite request frames before matching the allowlisted verb.
+    while True:
+        prior = normalized
+        normalized = re.sub(r"^(?:¿?puedes|¿?podrías|¿?podrias|me puedes|me podrías|me podrias|por favor,?|hazme el favor de|quiero que|necesito que)\s+", "", normalized).strip()
+        if normalized == prior:
+            break
     normalized = re.sub(r"^(?:¿?puedes|¿?podrías|¿?podrias|can you|could you|would you)\s+", "", normalized).strip()
     normalized = re.sub(r"^(?:quiero|necesito)\s+que\s+", "", normalized).strip()
     normalized = re.sub(r"^(?:te\s+encargo\s+(?:que\s+)?|cuando\s+puedas,?\s+|si\s+tienes\s+un\s+momento,?\s+|en\s+cuanto\s+puedas,?\s+|no\s+te\s+olvides\s+de\s+)", "", normalized).strip()
@@ -78,7 +84,7 @@ def _normalize_request_frame(text: str) -> str:
 def detect_action(text: str) -> ActionIntent | None:
     """Return an allowlisted action only when the phrase is unambiguous."""
     normalized = _normalize_request_frame(text)
-    if not normalized:
+    if not normalized or re.match(r"^(?:no|nunca|jamás|jamas)\s+", normalized):
         return None
 
     if re.search(rf"(?:{_OPEN_VERBS})\s+(?:una\s+)?(?:nueva\s+ventana\s+de\s+)?(?:visual studio code|vs\s*code|vscode|code)\s+(?:en\s+)?(?:otra\s+ventana|nueva\s+ventana)$", normalized) or re.search(r"(?:nueva\s+ventana\s+de\s+vs\s*code|abre\s+otro\s+vs\s*code|abre\s+una\s+ventana\s+nueva\s+del\s+editor)", normalized):

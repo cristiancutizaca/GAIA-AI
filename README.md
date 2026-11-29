@@ -140,3 +140,31 @@ Older “GAIA_FINAL_*” reports from previous Manus runs were moved under `repo
 ## RC3 dependency isolation
 
 Full/Full-Computer now uses four environments by design: `.venv` (GAIA Core/Desktop/Voice/Computer Use on 3.11), `.venv-browser` (Browser Use 3.11), `.venv-memory` (Mem0 3.11) and `.venv-coding` (OpenHands 3.12). This prevents Browser Use exact pins from mutating Core/Voice dependencies, avoids the Browser Use/Mem0 PostHog conflict, and satisfies OpenHands' Python >=3.12 requirement. See `GAIA_RC3_DEPENDENCY_ISOLATION.md`.
+
+## Diagnóstico de una instalación existente y puertos compartidos
+
+El supervisor no detiene servicios ajenos. Si otro programa usa 8090, configura
+**ambos** valores en el `.env` de esta instalación (y en los clientes externos
+que tengan una configuración propia):
+
+```dotenv
+LUMEN_PORT=8091
+LUMEN_CORE_URL=http://127.0.0.1:8091
+```
+
+Comprueba primero que 8091 esté libre. Ejecuta `tools/gaia_doctor_v2.py` con
+el Python del entorno virtual; verifica sintaxis sin ejecutar los archivos,
+health del Core y registro de autoinicio. Un estado `STALE_OR_CUSTOM` indica
+que el comando registrado difiere de esta instalación. Para registrarla,
+ejecuta `tools/gaia_startup.py enable` explícitamente.
+
+`tools/gaia_models.py status` distingue la presencia del paquete de la caché
+de Whisper; `tools/gaia_models.py install stt` prepara el modelo explícitamente.
+Si Edge TTS falla en Windows, las respuestas sin ruta de salida explícita
+pueden usar SAPI local cuando el respaldo está permitido. Piper sigue siendo
+la opción local recomendada. No se activa Mem0, MCP, Computer Use ni un modelo
+wake-word sin configuración/autorización apropiada.
+
+La presencia de archivos o un health positivo no certifica voz, acciones,
+permisos, integraciones ni rendimiento físico. Prueba estas funciones en
+Windows antes de declarar una versión estable.

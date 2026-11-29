@@ -29,6 +29,26 @@ def _sha(path:Path)->str:
         for block in iter(lambda:f.read(1024*1024),b''):h.update(block)
     return h.hexdigest()
 
+def stt_cache_status(model: str) -> str:
+    """Check cached model files without downloading or loading inference weights."""
+    if not _module("faster_whisper"):
+        return "MISSING_DEPENDENCY"
+    required = ("model.bin", "config.json", "tokenizer.json")
+    directory = Path(model).expanduser()
+    if directory.is_dir():
+        return "CACHED_FILES_PRESENT" if all((directory / f).is_file() for f in required) else "INCOMPLETE"
+    try:
+        from faster_whisper.utils import _MODELS
+        from huggingface_hub import try_to_load_from_cache
+        repo = _MODELS.get(model, model if "/" in model else None)
+        if not repo:
+            return "UNKNOWN_MODEL"
+        paths = [try_to_load_from_cache(repo, f) for f in required]
+        return "CACHED_FILES_PRESENT" if all(isinstance(f, str) and Path(f).is_file() for f in paths) else "MODEL_NOT_CACHED"
+    except Exception:
+        return "CACHE_CHECK_UNAVAILABLE"
+
+
 def status()->dict:
     voice=os.getenv('LUMEN_PIPER_MODEL',DEFAULT_PIPER)
     piper_model=_piper_data_dir()/f'{voice}.onnx'
@@ -36,9 +56,10 @@ def status()->dict:
     wake_raw=os.getenv('GAIA_WAKEWORD_MODEL','').strip()
     wake=Path(wake_raw).expanduser() if wake_raw else WAKE_DIR/'gaia.onnx'
     ollama_model=LLM_MODEL
+    stt_status=stt_cache_status(DEFAULT_STT)
     return {
-      'status':'COMPONENTS_PRESENT' if _module('faster_whisper') and _module('piper') and piper_model.is_file() and piper_cfg.is_file() else 'PARTIAL',
-      'stt':{'engine':'faster-whisper','package':_module('faster_whisper'),'model':DEFAULT_STT,'download':'explicit install stt / local Hugging Face cache'},
+      'status':'COMPONENTS_PRESENT' if stt_status == 'CACHED_FILES_PRESENT' and _module('piper') and piper_model.is_file() and piper_cfg.is_file() else 'PARTIAL',
+      'stt':{'engine':'faster-whisper','package':_module('faster_whisper'),'model':DEFAULT_STT,'model_status':stt_status,'download':'explicit install stt / local Hugging Face cache'},
       'tts':{'engine':'piper','package':_module('piper'),'voice':voice,'model':str(piper_model),'model_ready':piper_model.is_file() and piper_cfg.is_file()},
       'wake':{'engine':'openwakeword','package':_module('openwakeword'),'model':str(wake),'model_ready':wake.is_file(),'sha256':_sha(wake) if wake.is_file() else ''},
       'ollama':{'model':ollama_model,'installed_by_this_tool':False,'note':'LLMs are never downloaded implicitly.'},

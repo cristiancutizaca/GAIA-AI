@@ -37,7 +37,7 @@ class RemoteActionHost:
         client: httpx.Client | None = None,
         action_host: ActionHost | None = None,
     ) -> None:
-        self.core_url = (core_url or os.getenv("LUMEN_CORE_URL", "http://127.0.0.1:8090")).rstrip("/")
+        self.core_url = (core_url or (os.getenv("LUMEN_CORE_URL") or f"http://127.0.0.1:{os.getenv('LUMEN_PORT', '8090')}")).rstrip("/")
         self.token = str(token or os.getenv("GAIA_REMOTE_HOST_TOKEN", "")).strip()
         self.device_id = str(device_id or os.getenv("GAIA_PC_DEVICE_ID", "pc-main")).strip() or "pc-main"
         self.poll_seconds = max(1.0, float(poll_seconds or os.getenv("GAIA_REMOTE_HOST_POLL_SECONDS", "2.0")))

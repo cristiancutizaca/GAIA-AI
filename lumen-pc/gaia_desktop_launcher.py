@@ -4,9 +4,10 @@ import argparse, ctypes, os, subprocess, sys, time
 from pathlib import Path
 import httpx
 from dotenv import load_dotenv
+from core_endpoint import core_url, local_bind, port_is_listening, is_gaia_health
 ROOT=Path(__file__).resolve().parents[1]; CORE=ROOT/'lumen-core'; SHELL=ROOT/'lumen-pc'/'desktop_shell.py'
 load_dotenv(ROOT / '.env', override=False)
-URL = (os.getenv('LUMEN_CORE_URL') or f"http://127.0.0.1:{os.getenv('LUMEN_PORT', '8090')}").rstrip('/')
+URL = core_url()
 LOCK=Path(os.getenv('GAIA_LAUNCHER_LOCK',str(Path.home()/'.gaia'/'launcher.lock'))).expanduser(); RESTART_EXIT_CODE=75
 
 class SingleInstance:
@@ -37,11 +38,14 @@ class SingleInstance:
 
 def healthy()->bool:
     try:
-        r=httpx.get(URL+'/api/health',timeout=1.5,trust_env=False); return r.status_code==200 and str(r.json().get('status','')).lower() in {'online','ok','healthy'}
+        r=httpx.get(URL+'/api/health',timeout=1.5,trust_env=False); return r.status_code==200 and is_gaia_health(r.json())
     except Exception:return False
 
 def start_core():
-    return subprocess.Popen([sys.executable,'-m','uvicorn','main:app','--host',os.getenv('LUMEN_HOST','127.0.0.1'),'--port',os.getenv('LUMEN_PORT','8090')],cwd=CORE,env={**os.environ,'PYTHONDONTWRITEBYTECODE':'1'},creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),close_fds=(os.name!='nt'))
+    host, port = local_bind(URL)
+    if port_is_listening(URL):
+        raise RuntimeError(f"El puerto {port} está ocupado por un servicio que no superó el health de GAIA. Configura LUMEN_PORT y LUMEN_CORE_URL con un puerto libre; no se detendrá el otro servicio.")
+    return subprocess.Popen([sys.executable,'-m','uvicorn','main:app','--host',host,'--port',str(port)],cwd=CORE,env={**os.environ,'LUMEN_PORT':str(port),'LUMEN_CORE_URL':URL,'PYTHONDONTWRITEBYTECODE':'1'},creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0),close_fds=(os.name!='nt'))
 
 def stop_process(proc,timeout=8):
     if not proc or proc.poll() is not None:return
@@ -71,7 +75,7 @@ def launch(*, shell=True, wait=30, once=False) -> int:
             while True:
                 shell_proc = subprocess.Popen(
                     [sys.executable, str(SHELL)], cwd=ROOT,
-                    env={**os.environ, "GAIA_LAUNCHER_ACTIVE": "1", "PYTHONDONTWRITEBYTECODE": "1"},
+                    env={**os.environ, "LUMEN_CORE_URL": URL, "GAIA_LAUNCHER_ACTIVE": "1", "PYTHONDONTWRITEBYTECODE": "1"},
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), close_fds=(os.name != "nt"),
                 )
                 rc = shell_proc.wait()
